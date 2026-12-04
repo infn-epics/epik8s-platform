@@ -1288,14 +1288,50 @@ aiPlatform:
     ## auth" refusal on 2026-11-27): 128000 is a placeholder.
     modelSpecs:
       enabled: true
-      ## One tile only: the default model, chosen here. Every other model
-      ## comes from the endpoints' live lists (addedEndpoints below), so the
-      ## menu shows exactly what each gateway serves. If the gateway drops
-      ## this model, change it here.
+      ## The default model, and one tile per ARGUS MCP server with that server
+      ## switched on (mcpServers: the keys under mcpServers / argusMcpServers).
+      ## softDefault, not default: a new chat opens on the tile the person used
+      ## last, and on default-model the first time. LibreChat keeps "last" in
+      ## the browser, so it resets on logout or on another device. Every other
+      ## model comes from the endpoints' live lists (addedEndpoints below), so
+      ## the menu shows exactly what each gateway serves. If the gateway drops
+      ## this model, change it here and in the tiles.
       list:
         - name: "default-model"
           label: "ARGUS default - Qwen3.8 27B FP8"
-          default: true
+          softDefault: true
+          preset:
+            endpoint: "AI-Gateway-90"
+            model: "qwen38-27b-fp8"
+            maxContextTokens: 262144
+        - name: "argus-btf"
+          label: "ARGUS BTF"
+          description: "BTF beamline: live PVs, archiver, logbook and its Knowledge Hub workspaces."
+          mcpServers: ["btf-argus-hub"]
+          preset:
+            endpoint: "AI-Gateway-90"
+            model: "qwen38-27b-fp8"
+            maxContextTokens: 262144
+        - name: "argus-sparc"
+          label: "ARGUS SPARC"
+          description: "SPARC beamline: live PVs, archiver, logbook and its Knowledge Hub workspaces."
+          mcpServers: ["sparc-argus-hub"]
+          preset:
+            endpoint: "AI-Gateway-90"
+            model: "qwen38-27b-fp8"
+            maxContextTokens: 262144
+        - name: "argus-euaps"
+          label: "ARGUS EUAPS"
+          description: "EUAPS beamline: live PVs, archiver, logbook and its Knowledge Hub workspaces."
+          mcpServers: ["euaps-argus-hub"]
+          preset:
+            endpoint: "AI-Gateway-90"
+            model: "qwen38-27b-fp8"
+            maxContextTokens: 262144
+        - name: "argus-knowledge-hub"
+          label: "ARGUS Knowledge Hub"
+          description: "Equipment, tickets, documents and floor plans of any workspace, read-only."
+          mcpServers: ["argus-hub"]
           preset:
             endpoint: "AI-Gateway-90"
             model: "qwen38-27b-fp8"
