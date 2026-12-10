@@ -163,6 +163,8 @@ auth:
       className: nginx
       clusterIssuer: ""
       tlsSecretName: ""
+      ## Extra annotations, e.g. for a controller other than nginx.
+      annotations: {}
     ## Secrets provisioned out of band, never in git:
     ##   adminSecretName -> keys: username, password  (bootstrap admin)
     ##   db.secretName   -> key:  password            (PostgreSQL)
@@ -186,6 +188,13 @@ auth:
     dashboardHosts: []
     ## Extra redirect URIs for local development/testing only.
     devRedirectUris: []
+    ## Extra realm clients, Keycloak ClientRepresentations appended to the
+    ## realm's `clients` (import-time only). A confidential client's secret
+    ## is written "${SOME_ENV_VAR}" and resolved from realmImportSecretName.
+    extraClients: []
+    ## Secret (namespace auth.keycloak.namespace) whose keys become Keycloak's
+    ## environment, for the "${...}" placeholders in extraClients. Made out of band.
+    realmImportSecretName: ""
     ## External identity providers brokered into the realm. Rendered only
     ## when clientId is set; `enabled` is Keycloak's own on/off switch (the
     ## "Sign in with INFN AAI" button). Import-time only, like the rest of the
@@ -200,6 +209,18 @@ auth:
         ## Only for a confidential upstream client: secret with key
         ## `client-secret`, provisioned out of band. Empty = public client.
         clientSecretName: ""
+
+  ## A cluster-internal CA (templates/auth/internal-ca.yaml), for clusters
+  ## whose hostnames can't get a public certificate. Rendered with Keycloak.
+  internalCa:
+    enabled: false
+    issuerName: internal-ca
+    caSecretName: internal-ca
+    certManagerNamespace: cert-manager
+    commonName: EPIK8s internal CA
+    organization: EPIK8s
+    duration: 87600h      # 10 years
+    renewBefore: 720h
 
 ## kube-prometheus-stack subchart values (dependency name: kube-prometheus-stack)
 kube-prometheus-stack: {}
@@ -784,6 +805,12 @@ aiPlatform:
     ## MongoDB, dumped nightly by clusterBackup.centralServices.mongodb.
     ## Empty = LibreChat's own MongoDB.
     mongoUri: ""
+    ## Extra LibreChat environment and volumes, passed to the upstream
+    ## librechat subchart (librechat.librechat.configEnv, volumes,
+    ## volumeMounts) - e.g. trusting a cluster-internal CA (auth.internalCa).
+    extraConfigEnv: {}
+    volumes: []
+    volumeMounts: []
     ingress:
       enabled: false
       className: nginx
