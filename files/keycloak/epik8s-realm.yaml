@@ -201,6 +201,13 @@ clients:
     optionalClientScopes: [address, phone, offline_access, microprofile-jwt]
     protocolMappers: *epik8sMappers
 
+{{- with .Values.auth.keycloak.extraClients }}
+  ## Site-specific clients (auth.keycloak.extraClients), e.g. LibreChat or the
+  ## ARGUS Knowledge Hub. A confidential client's secret is written as
+  ## "${ENV_VAR}" and comes from auth.keycloak.realmImportSecretName.
+{{ toYaml . | indent 2 }}
+{{- end }}
+
 ## External identity providers (brokering). Users log in with their home
 ## account and land in THIS realm, which still issues the tokens - so roles,
 ## `beamlines` and aud=epik8s-services work unchanged for brokered users.

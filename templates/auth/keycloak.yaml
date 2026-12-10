@@ -192,6 +192,13 @@ spec:
                   key: client-secret
             {{- end }}
             {{- end }}
+          {{- with $k.realmImportSecretName }}
+          ## Client secrets substituted into the realm import (${LIBRECHAT_CLIENT_SECRET}
+          ## in auth.keycloak.extraClients), from a Secret made out of band.
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -255,6 +262,9 @@ metadata:
     {{- end }}
     ## Keycloak sets large cookies/headers; nginx's default buffer is too small.
     nginx.ingress.kubernetes.io/proxy-buffer-size: "128k"
+    {{- with $k.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 spec:
   ingressClassName: {{ $k.ingress.className }}
   ## With no tlsSecretName, nginx serves its default certificate - on k8sda

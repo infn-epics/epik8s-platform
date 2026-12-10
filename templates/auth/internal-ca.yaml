@@ -1,0 +1,71 @@
+{{- /*
+A cluster-internal certificate authority, for clusters whose hostnames have no
+public certificate (names that resolve only inside a site, so Let's Encrypt
+can't issue, and an ingress controller with only a fake default certificate).
+
+cert-manager bootstraps it in three steps: a self-signed ClusterIssuer signs
+one CA Certificate (kept in cert-manager's namespace), and a CA ClusterIssuer
+named auth.internalCa.issuerName signs every ingress certificate with it.
+An Ingress asks for one with the annotation
+`cert-manager.io/cluster-issuer: <issuerName>` and a tls.secretName.
+
+Every certificate Secret it issues carries the CA as `ca.crt`, so a pod that
+has to trust the CA (LibreChat calling Keycloak over HTTPS) mounts that key
+from a certificate Secret in its own namespace: no trust-manager needed.
+
+Users import the CA once in their browser/OS:
+  kubectl -n cert-manager get secret <caSecretName> -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
+
+Rendered with the auth domain, because Keycloak is the first thing that needs it.
+*/ -}}
+{{- with .Values.auth.internalCa }}
+{{- if and $.Values.auth.keycloak.enabled .enabled }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .issuerName }}-selfsigned
+  labels:
+    app.kubernetes.io/part-of: epik8s-platform
+    deploy: auth
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .caSecretName }}
+  namespace: {{ .certManagerNamespace }}
+  labels:
+    app.kubernetes.io/part-of: epik8s-platform
+    deploy: auth
+  annotations:
+    ## The CA key: deleting it would invalidate every certificate users trust.
+    {{- include "epik8s-platform.keepOnDelete" $ | nindent 4 }}
+spec:
+  isCA: true
+  commonName: {{ .commonName | quote }}
+  subject:
+    organizations: [{{ .organization | quote }}]
+  secretName: {{ .caSecretName }}
+  duration: {{ .duration }}
+  renewBefore: {{ .renewBefore }}
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: {{ .issuerName }}-selfsigned
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .issuerName }}
+  labels:
+    app.kubernetes.io/part-of: epik8s-platform
+    deploy: auth
+spec:
+  ca:
+    secretName: {{ .caSecretName }}
+{{- end }}
+{{- end }}

@@ -155,8 +155,24 @@ create an account on first OIDC login. Only rendered when explicitly enabled.
 {{- if $lc.allowSocialRegistration }}
 {{- $_ := set $configEnv "ALLOW_SOCIAL_REGISTRATION" "true" }}
 {{- end }}
+{{- /*
+extraConfigEnv: site-specific environment (e.g. NODE_EXTRA_CA_CERTS, so
+LibreChat trusts a cluster-internal CA when it fetches the IdP's discovery
+document); volumes/volumeMounts: the files those point at (the CA, mounted
+from a cert-manager certificate Secret's ca.crt). Both go to the upstream
+librechat subchart as they are.
+*/ -}}
+{{- range $k, $v := ($lc.extraConfigEnv | default dict) }}
+{{- $_ := set $configEnv $k $v }}
+{{- end }}
 {{- if $configEnv }}
 {{- $_ := set $librechatSub "librechat" (dict "configEnv" $configEnv) }}
+{{- end }}
+{{- with $lc.volumes }}
+{{- $_ := set $librechatSub "volumes" . }}
+{{- end }}
+{{- with $lc.volumeMounts }}
+{{- $_ := set $librechatSub "volumeMounts" . }}
 {{- end }}
 {{- /*
 LibreChat's database is either the subchart's own MongoDB or, with mongoUri
