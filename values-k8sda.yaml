@@ -1201,7 +1201,7 @@ aiPlatform:
         apiKeySecretKey: "AIGW_WP6_API_KEY"
         baseURL: "https://ai-gateway.131.154.99.68.myip.cloud.infn.it/v1"
         models:
-          default: ["qwen36-27b"]   # fallback only, shown if the fetch fails
+          default: ["dsv41-flash"]   # DeepSeek; fallback only, shown if the fetch fails
           fetch: true
         modelDisplayLabel: "AI-Gateway-WP6"
         ## tokenConfig is a SEPARATE mechanism from modelSpecs.list[].preset.
@@ -1214,8 +1214,8 @@ aiPlatform:
         ## since this is free internal GPU compute, not billed per token.
         ## See modelSpecs below for how each "context" value was verified.
         tokenConfig:
-          qwen36-27b:
-            context: 128000
+          dsv41-flash:
+            context: 1048576
             prompt: 0
             completion: 0
       - name: "AI-Gateway-90"
@@ -1283,9 +1283,10 @@ aiPlatform:
     ## drives LibreChat's own history summarization). Values are measured,
     ## never guessed: Marconi C1002's /props reports n_ctx; AI-Gateway-90's
     ## models were overflowed with an oversized prompt (vLLM reports
-    ## "maximum context length is N tokens"). AI-Gateway-WP6's qwen36-27b
-    ## couldn't be measured ("no healthy upstream" on 2026-09-23; "Client
-    ## auth" refusal on 2026-11-27): 128000 is a placeholder.
+    ## "maximum context length is N tokens"). AI-Gateway-WP6's dsv41-flash
+    ## (DeepSeek) reported max_model_len=1048576 on 2026-12-21. The gateway
+    ## also lists qwen38-27b-pp2 ("no healthy upstream" that day) and
+    ## qwen3-8b-u55c (no limit reported): unmeasured, so no tokenConfig line.
     modelSpecs:
       enabled: true
       ## The default model, and one tile per ARGUS MCP server with that server
@@ -1324,6 +1325,14 @@ aiPlatform:
           label: "ARGUS EUAPS"
           description: "EUAPS beamline: live PVs, archiver, logbook and its Knowledge Hub workspaces."
           mcpServers: ["euaps-argus-hub"]
+          preset:
+            endpoint: "AI-Gateway-90"
+            model: "qwen38-27b-fp8"
+            maxContextTokens: 262144
+        - name: "argus-dt"
+          label: "ARGUS DT"
+          description: "Divisione Tecnica (DT): live PVs, archiver, logbook and its Knowledge Hub workspace."
+          mcpServers: ["dt-argus-hub"]
           preset:
             endpoint: "AI-Gateway-90"
             model: "qwen38-27b-fp8"
@@ -1593,6 +1602,31 @@ aiPlatform:
               ## Logbook reads stay on the hub's documents; reading one entry to
               ## change it, and writing, go to SPARC's Olog as the signed-in user.
               logbook: {baseUrl: "http://olog.sparc.svc.cluster.local:8080"}
+
+        - name: dt-argus-hub
+          source: knowledgeHub
+          forwardUserToken: true
+          hubAsCaller: true
+          workspaces: ["divisione-tecnica-lnf"]
+          title: "DT ARGUS Knowledge Hub"
+          ## DT's Olog isn't uploaded to the hub (no argusUpload job), so
+          ## logbook questions find nothing here yet, as for EUAPS.
+          description: "ARGUS for DT (Divisione Tecnica LNF): devices, documentation and logbook from the ARGUS Knowledge Hub (workspace divisione-tecnica-lnf)."
+          argusMcp:
+            backends:
+              ## DT has no CA gateway: PVs go through its PVA gateway only.
+              epics: {caAutoAddrList: false, pvaAddrList: "pvagateway.dt.svc.cluster.local"}
+              kubernetes: {namespaceDefault: "dt"}
+              channelfinder: {baseUrl: "http://dt-channelfinder.k8sda.lnf.infn.it"}
+              git:
+                gitlab: {baseUrl: "https://baltig.infn.it"}
+                defaultRepos: ["https://baltig.infn.it/lnf-da-control/epik8s-dt.git"]
+                defaultRef: "main"
+              archiver: {baseUrl: "http://dt-archiver.k8sda.lnf.infn.it"}
+              saverestore: {baseUrl: "http://dt-saveandrestore.k8sda.lnf.infn.it/save-restore"}
+              ## Reading one entry to change it, and writing, go to DT's Olog
+              ## as the signed-in user.
+              logbook: {baseUrl: "http://olog.dt.svc.cluster.local:8080"}
 
   ## Not used on k8sda (2026-10-27): documentation search goes through
   ## RAGFLOW and the ARGUS Knowledge Hub, not this Confluence->qdrant
