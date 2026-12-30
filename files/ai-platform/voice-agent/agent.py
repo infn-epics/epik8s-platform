@@ -118,6 +118,9 @@ _OPENAI_AUDIO_STREAM_MODELS.add(TTS_MODEL)
 LLM_BASE_URL = os.environ["LLM_BASE_URL"]
 LLM_MODEL = os.environ.get("LLM_MODEL", "llama3-8b")
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "none")
+# The model of a session comes from the token service, which alone writes the dispatch metadata.
+# With the live list it has already checked that the gateway serves it.
+LLM_LIVE_MODELS = os.environ.get("LLM_LIVE_MODELS", "").lower() == "true"
 LLM_ALLOWED_MODELS = frozenset(
     model for model in json.loads(os.environ.get("LLM_ALLOWED_MODELS_JSON", "[]"))
     if isinstance(model, str) and model
@@ -394,13 +397,17 @@ class ArgusAgent(Agent):
             raw = Agent.default.llm_node(self, chat_ctx, tools, model_settings)
             async for chunk in _strip_leaked_tool_call_syntax(raw):
                 yield chunk
-        except Exception:
+        except Exception as error:
             # The TTS pipeline remains healthy in this failure mode: emit a
             # short spoken/textual answer through it instead of silence.
             logger.exception("language model request failed")
+            gone = getattr(error, "status_code", None) == 404
             yield llm.ChatChunk(
                 id="llm-failure-fallback",
-                delta=llm.ChoiceDelta(role="assistant", content="ARGUS non riesce a elaborare la richiesta in questo momento. Riprova tra qualche secondo."),
+                delta=llm.ChoiceDelta(role="assistant", content=(
+                    "Il modello scelto non è più disponibile. Scegline un altro dal menu Modello." if gone
+                    else "ARGUS non riesce a elaborare la richiesta in questo momento. Riprova tra qualche secondo."
+                )),
             )
         finally:
             _emit_phase(turn_id, "llm", "end")
@@ -453,7 +460,7 @@ async def entrypoint(ctx: JobContext) -> None:
         operator_identity = str(metadata.get("operator_identity") or "")
         can_act = metadata.get("can_act") is True and bool(operator_identity)
         candidate = metadata.get("llm_model")
-        if isinstance(candidate, str) and candidate in LLM_ALLOWED_MODELS:
+        if isinstance(candidate, str) and candidate and (LLM_LIVE_MODELS or candidate in LLM_ALLOWED_MODELS):
             requested_model = candidate
     except (AttributeError, json.JSONDecodeError):
         logger.warning("invalid voice dispatch metadata; using default LLM model")

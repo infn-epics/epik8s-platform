@@ -101,6 +101,26 @@ spec:
               value: {{ $.Values.aiPlatform.voiceAgent.llmAllowedModels | default (list $.Values.aiPlatform.voiceAgent.llmModel) | toJson | quote }}
             - name: VOICE_DEFAULT_MODEL
               value: {{ $.Values.aiPlatform.voiceAgent.llmModel | quote }}
+            {{- with $.Values.aiPlatform.voiceAgent }}
+            {{- if .llmLiveModels }}
+            ## The model menu is the gateway's own list, asked with the agent's key.
+            - name: LLM_LIVE_MODELS
+              value: "true"
+            - name: LLM_BASE_URL
+              value: {{ required "aiPlatform.voiceAgent.llmLiveModels needs llmBaseUrl" .llmBaseUrl | quote }}
+            {{- if .llmApiKeySecretName }}
+            - name: LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .llmApiKeySecretName }}
+                  key: {{ .llmApiKeySecretKey }}
+            {{- end }}
+            {{- with .llmHttpProxy }}
+            - name: LLM_HTTP_PROXY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if $.Values.aiPlatform.proxy.enabled }}
             - name: HTTP_PROXY
               value: {{ $.Values.aiPlatform.proxy.httpProxy }}
