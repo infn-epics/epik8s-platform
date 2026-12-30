@@ -104,6 +104,10 @@ spec:
               value: {{ $v.llmModel | quote }}
             - name: LLM_ALLOWED_MODELS_JSON
               value: {{ $v.llmAllowedModels | default (list $v.llmModel) | toJson | quote }}
+            {{- if $v.llmLiveModels }}
+            - name: LLM_LIVE_MODELS
+              value: "true"
+            {{- end }}
             {{- if $v.llmApiKeySecretName }}
             - name: LLM_API_KEY
               valueFrom:

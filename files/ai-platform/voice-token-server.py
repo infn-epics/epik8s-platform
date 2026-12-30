@@ -46,6 +46,7 @@ import os
 import re
 import threading
 import time
+import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -66,6 +67,58 @@ PORT = int(os.environ.get("PORT", "8080"))
 ALLOWED_ROOMS = json.loads(os.environ.get("ALLOWED_ROOMS_JSON", "[]"))
 ALLOWED_MODELS = frozenset(json.loads(os.environ.get("LLM_ALLOWED_MODELS_JSON", "[]")))
 DEFAULT_MODEL = os.environ.get("VOICE_DEFAULT_MODEL", "")
+
+# With LLM_LIVE_MODELS=true the models on offer are the ones the gateway serves
+# at that moment, not the static list: the gateway replaces its models without
+# notice, and a session with a model that is gone fails on every question.
+LIVE_MODELS = os.environ.get("LLM_LIVE_MODELS", "").lower() == "true"
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "").rstrip("/")
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "")
+LLM_HTTP_PROXY = os.environ.get("LLM_HTTP_PROXY", "")
+MODELS_TTL_SECONDS = 60.0
+# The gateway's list also has models that cannot hold a conversation.
+_NOT_CHAT = re.compile(r"embed|rerank|whisper|speech|moderation|guard|(^|[-_/])(tts|stt|asr|clip)([-_]|$)", re.IGNORECASE)
+_models_lock = threading.Lock()
+_models_seen: list[str] = []
+_models_until = 0.0
+
+
+def fetch_models() -> list[str]:
+    """Ids of the chat models the gateway serves now."""
+    proxies = {"http": LLM_HTTP_PROXY, "https": LLM_HTTP_PROXY} if LLM_HTTP_PROXY else {}
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
+    request = urllib.request.Request(f"{LLM_BASE_URL}/models", headers={"Authorization": f"Bearer {LLM_API_KEY}"})
+    with opener.open(request, timeout=8) as response:
+        ids = [str(m.get("id") or "") for m in json.load(response).get("data", [])]
+    return sorted(i for i in ids if i and not _NOT_CHAT.search(i))
+
+
+def available_models() -> list[str]:
+    """Models a session may use, the default first. The last known list when the gateway does not answer."""
+    global _models_seen, _models_until
+    if not LIVE_MODELS:
+        models = sorted(ALLOWED_MODELS)
+    else:
+        with _models_lock:
+            if time.monotonic() >= _models_until:
+                try:
+                    _models_seen = fetch_models() or _models_seen
+                except Exception:
+                    logger.exception("could not list the gateway's models")
+                _models_until = time.monotonic() + MODELS_TTL_SECONDS
+            models = list(_models_seen) or sorted(ALLOWED_MODELS)
+    return sorted(models, key=lambda m: m != DEFAULT_MODEL)
+
+
+def choose_model(wanted: str) -> str | None:
+    """The wanted model; with the live list, one that works in place of one that is gone."""
+    models = available_models()
+    if wanted in models:
+        return wanted
+    if LIVE_MODELS and models:
+        logger.info("model %r is not served any more, using %r", wanted, models[0])
+        return models[0]
+    return None
 
 # Keycloak login. Unset OIDC_ISSUER => legacy anonymous behaviour. When set,
 # every /token request needs a valid access token carrying OIDC_REQUIRED_ROLE
@@ -173,15 +226,15 @@ async def _dispatch_agent(room: str, model: str, operator: dict | None = None) -
 # (VoiceContext.jsx), and pinning clients to one replica (ingress
 # upstream-hash-by) or running one replica would make this airtight.
 DISPATCH_DEDUPE_SECONDS = float(os.environ.get("DISPATCH_DEDUPE_SECONDS", "15"))
-_recent_dispatch: dict[tuple[str, str], float] = {}
+_recent_dispatch: dict[str, tuple[str, float]] = {}  # room -> model of its latest agent, when
 _recent_dispatch_lock = threading.Lock()
 
 
 def dispatch_agent(room: str, model: str, operator: dict | None = None) -> None:
-    key = (room, model)
     with _recent_dispatch_lock:
-        last = _recent_dispatch.get(key)
-        if last is not None and time.monotonic() - last < DISPATCH_DEDUPE_SECONDS:
+        latest, last = _recent_dispatch.get(room, ("", None))
+        # Another model since then means another agent: going back to the first one is no duplicate.
+        if last is not None and latest == model and time.monotonic() - last < DISPATCH_DEDUPE_SECONDS:
             logger.info(
                 "skipping duplicate dispatch to room %r (model %r): one was requested %.1fs ago",
                 room, model, time.monotonic() - last,
@@ -190,7 +243,7 @@ def dispatch_agent(room: str, model: str, operator: dict | None = None) -> None:
         # Reserve BEFORE the network call: the duplicate arrives concurrently
         # on another thread of ThreadingHTTPServer, so checking only after the
         # first dispatch finishes would let both through.
-        _recent_dispatch[key] = time.monotonic()
+        _recent_dispatch[room] = (model, time.monotonic())
     # A dispatch failure (e.g. livekit-server momentarily unreachable)
     # shouldn't fail the /token response - the room join itself still works
     # and is still useful (e.g. reviewing past highlights); log loudly
@@ -200,7 +253,7 @@ def dispatch_agent(room: str, model: str, operator: dict | None = None) -> None:
     except Exception:
         with _recent_dispatch_lock:
             # A failed dispatch must not block the client's retry.
-            _recent_dispatch.pop(key, None)
+            _recent_dispatch.pop(room, None)
         logger.exception("failed to dispatch %s to room %r", AGENT_NAME, room)
 
 
@@ -241,12 +294,30 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
-        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
+
+    def _claims(self) -> dict | None:
+        """Claims of the caller's login; answers 401 and returns None without a valid one."""
+        header = self.headers.get("Authorization", "")
+        if not header.lower().startswith("bearer "):
+            self._send_json(401, {"error": "authentication_required"})
+            return None
+        try:
+            return verify_token(header[7:].strip())
+        except Exception:
+            self._send_json(401, {"error": "invalid_token"})
+            return None
 
     def do_GET(self) -> None:
         if self.path == "/healthz":
             self._send_json(200, {"status": "ok"})
+            return
+        if self.path == "/models":
+            if OIDC_ISSUER and self._claims() is None:
+                return
+            models = available_models()
+            self._send_json(200, {"models": models, "default": models[0] if models else ""})
             return
         self._send_json(404, {"error": "not_found"})
 
@@ -266,14 +337,8 @@ class Handler(BaseHTTPRequestHandler):
         identity = (body.get("identity") or "").strip() or f"operator-{uuid.uuid4().hex[:8]}"
         claims = None
         if OIDC_ISSUER:
-            header = self.headers.get("Authorization", "")
-            if not header.lower().startswith("bearer "):
-                self._send_json(401, {"error": "authentication_required"})
-                return
-            try:
-                claims = verify_token(header[7:].strip())
-            except Exception:
-                self._send_json(401, {"error": "invalid_token"})
+            claims = self._claims()
+            if claims is None:
                 return
         model = (body.get("model") or DEFAULT_MODEL).strip()
         if not room:
@@ -284,10 +349,6 @@ class Handler(BaseHTTPRequestHandler):
         except RoomScopeError:
             self._send_json(403, {"error": "room_not_allowed"})
             return
-        if not model or model not in ALLOWED_MODELS:
-            self._send_json(400, {"error": "model_not_allowed"})
-            return
-
         if claims is not None:
             ok, reason = authorize_voice(claims, room, ROOM_BEAMLINES, OIDC_REQUIRED_ROLE)
             if not ok:
@@ -299,6 +360,11 @@ class Handler(BaseHTTPRequestHandler):
             # first instead of adding a participant.
             identity = f"operator-{room.rsplit(OPERATOR_ROOM_SEP, 1)[-1]}"
 
+        model = choose_model(model)
+        if not model:
+            self._send_json(400, {"error": "model_not_allowed"})
+            return
+
         operator = None
         if claims is not None:
             # Trusted metadata for the agent: who this room belongs to, and
@@ -309,7 +375,7 @@ class Handler(BaseHTTPRequestHandler):
                 "can_act": "argus.actions" in roles or "platform.admin" in roles,
             }
         dispatch_agent(room, model, operator)
-        self._send_json(200, {"token": mint_token(room, identity), "room": room})
+        self._send_json(200, {"token": mint_token(room, identity), "room": room, "model": model})
 
 
 def main() -> None:
