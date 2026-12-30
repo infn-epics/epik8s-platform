@@ -88,12 +88,17 @@ class DispatchDedupeTests(unittest.TestCase):
         server.dispatch_agent("sparc-argus-control-room", "minimax-m27")
         self.assertEqual(len(self.calls), 3)
 
+    def test_switching_back_to_the_first_model_gets_its_agent(self):
+        for model in ("qwen38", "qwen4", "qwen38"):
+            server.dispatch_agent("btf-argus-control-room", model)
+        self.assertEqual([m for _, m in self.calls], ["qwen38", "qwen4", "qwen38"])
+
     def test_rejoin_after_the_window_gets_a_fresh_agent(self):
         # The case the module docstring warns about: a later reconnect must
         # never be left without an agent.
         server.dispatch_agent("btf-argus-control-room", "minimax-m27")
-        key = ("btf-argus-control-room", "minimax-m27")
-        server._recent_dispatch[key] -= server.DISPATCH_DEDUPE_SECONDS + 1
+        model, when = server._recent_dispatch["btf-argus-control-room"]
+        server._recent_dispatch["btf-argus-control-room"] = (model, when - server.DISPATCH_DEDUPE_SECONDS - 1)
         server.dispatch_agent("btf-argus-control-room", "minimax-m27")
         self.assertEqual(len(self.calls), 2)
 

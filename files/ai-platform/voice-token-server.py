@@ -226,15 +226,15 @@ async def _dispatch_agent(room: str, model: str, operator: dict | None = None) -
 # (VoiceContext.jsx), and pinning clients to one replica (ingress
 # upstream-hash-by) or running one replica would make this airtight.
 DISPATCH_DEDUPE_SECONDS = float(os.environ.get("DISPATCH_DEDUPE_SECONDS", "15"))
-_recent_dispatch: dict[tuple[str, str], float] = {}
+_recent_dispatch: dict[str, tuple[str, float]] = {}  # room -> model of its latest agent, when
 _recent_dispatch_lock = threading.Lock()
 
 
 def dispatch_agent(room: str, model: str, operator: dict | None = None) -> None:
-    key = (room, model)
     with _recent_dispatch_lock:
-        last = _recent_dispatch.get(key)
-        if last is not None and time.monotonic() - last < DISPATCH_DEDUPE_SECONDS:
+        latest, last = _recent_dispatch.get(room, ("", None))
+        # Another model since then means another agent: going back to the first one is no duplicate.
+        if last is not None and latest == model and time.monotonic() - last < DISPATCH_DEDUPE_SECONDS:
             logger.info(
                 "skipping duplicate dispatch to room %r (model %r): one was requested %.1fs ago",
                 room, model, time.monotonic() - last,
@@ -243,7 +243,7 @@ def dispatch_agent(room: str, model: str, operator: dict | None = None) -> None:
         # Reserve BEFORE the network call: the duplicate arrives concurrently
         # on another thread of ThreadingHTTPServer, so checking only after the
         # first dispatch finishes would let both through.
-        _recent_dispatch[key] = time.monotonic()
+        _recent_dispatch[room] = (model, time.monotonic())
     # A dispatch failure (e.g. livekit-server momentarily unreachable)
     # shouldn't fail the /token response - the room join itself still works
     # and is still useful (e.g. reviewing past highlights); log loudly
@@ -253,7 +253,7 @@ def dispatch_agent(room: str, model: str, operator: dict | None = None) -> None:
     except Exception:
         with _recent_dispatch_lock:
             # A failed dispatch must not block the client's retry.
-            _recent_dispatch.pop(key, None)
+            _recent_dispatch.pop(room, None)
         logger.exception("failed to dispatch %s to room %r", AGENT_NAME, room)
 
 
