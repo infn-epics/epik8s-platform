@@ -23,6 +23,7 @@ repo if it has moved on since this was written.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -91,13 +92,39 @@ class ArgusMcpBridge:
         # lazily on its first lookup() call, well after connect().
         self._catalog = DeviceCatalogCache(lambda: self._session)
 
-    async def connect(self) -> None:
+    async def connect(self, attempts: int = 3, timeout: float = 4.0) -> None:
+        """Open the session, trying again when the server does not answer in time.
+
+        The SSE client only logs a request that it could not deliver, so
+        without a limit one lost connection left the whole voice session
+        waiting for ever, with the agent in the room and nobody listening."""
+        for attempt in range(1, attempts + 1):
+            try:
+                async with asyncio.timeout(timeout):  # not wait_for: its extra task would own the SSE client's scopes
+                    await self._open()
+                return
+            except Exception as error:  # noqa: BLE001 - any failure is worth another try
+                logger.warning("argus-mcp %s: attempt %d of %d failed: %r", self._server.name, attempt, attempts, error)
+                await self._drop()
+                if attempt == attempts:
+                    raise
+
+    async def _open(self) -> None:
         self._streams_cm = sse_client(self._server.url)
         read, write = await self._streams_cm.__aenter__()
         self._session_cm = ClientSession(read, write)
         self._session = await self._session_cm.__aenter__()
         await self._session.initialize()
         logger.info("connected to argus-mcp %s (%s)", self._server.name, self._server.url)
+
+    async def _drop(self) -> None:
+        """Forget a session that did not open."""
+        try:
+            async with asyncio.timeout(2):
+                await self.close()
+        except Exception:  # noqa: BLE001 - its own failure was already logged
+            pass
+        self._streams_cm = self._session_cm = self._session = None
 
     async def close(self) -> None:
         if self._session_cm is not None:

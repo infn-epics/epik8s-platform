@@ -505,7 +505,14 @@ async def entrypoint(ctx: JobContext) -> None:
 
     cfg = ArgusMcpServerConfig(name=entry["name"], url=entry["url"], title=entry.get("title", entry["name"]))
     bridge = ArgusMcpBridge(ctx.room, cfg)
-    await bridge.connect()
+    try:
+        await bridge.connect()
+    except Exception:
+        # Leave, so that the dashboard asks for a new agent instead of showing a deaf one as ready.
+        logger.exception("argus-mcp %s cannot be reached: ending this voice session", cfg.name)
+        await send_error(ctx.room, "tools_unavailable", "ARGUS non riesce a leggere i dati della beamline. Riprova tra qualche secondo.")
+        ctx.shutdown(reason="argus-mcp cannot be reached")
+        return
     bridges.append(bridge)
 
     gate: ActionGate | None = None
