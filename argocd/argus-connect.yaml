@@ -1,0 +1,41 @@
+## ARGUS Connect: conversations and announcements for the beamlines, a service
+## of its own with its own chart and database (repository argus-connect, whose
+## docs/installation.md is the guide). Like the ai-platform Application it is
+## applied once, by hand, after its namespace and its Secret are there:
+##
+##   kubectl apply -f argocd/argus-connect.yaml
+##
+## Nothing else in this repository installs it. After it is installed, turn on
+## its backup: clusterBackup.centralServices.argusConnect.enabled in
+## values-k8sda.yaml (the core domain).
+##
+## prune stays false and there is no resources-finalizer, for the same reasons
+## as epik8s-platform-ai-platform.yaml. Its two volume claims also carry
+## Prune=false,Delete=false.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argus-connect
+  namespace: argocd
+  labels:
+    app: argus-connect
+spec:
+  project: default
+  source:
+    ## Public, so Argo CD reads it without credentials.
+    repoURL: https://github.com/infn-epics/argus-connect.git
+    path: charts/argus-connect
+    targetRevision: main
+    helm:
+      releaseName: argus-connect
+      valueFiles:
+        - values-k8sda.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argus-connect
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false

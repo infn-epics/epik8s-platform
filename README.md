@@ -546,11 +546,13 @@ Three layers, so a policy can change here without touching any service:
    |---|:-:|:-:|:-:|:-:|
    | `pv.read`, `logbook.read` | x | x | x | x |
    | `pv.write`, `logbook.write`, `argus.use`, `procedure.run` | | x | x | x |
-   | `config.edit`, `ioc.control`, `argus.actions` | | | x | x |
+   | `config.edit`, `ioc.control`, `argus.actions`, `connect.broadcast` | | | x | x |
    | `platform.admin` | | | | x |
 
    `argus.use` is the read-only ARGUS assistant; `argus.actions` is confirming
-   the state-changing actions it proposes.
+   the state-changing actions it proposes. `connect.broadcast` is publishing
+   announcements in ARGUS Connect; a realm created before it was added gets it by
+   hand (docs/installation.md of argus-connect, step 2).
 3. **Beamline membership = group** (`btf`, `sparc`, `euaps`), emitted as the
    `beamlines` claim. A role applies on the beamlines you belong to.
 
@@ -688,6 +690,23 @@ dashboard backend (`epik8s-dashboard-backend`), which validates the Keycloak
 token, authorises by capability role, and holds the Git credential itself. The
 ARGUS voice token service would validate the same token and derive the
 operator's identity and per-operator room from it.
+
+## ARGUS Connect
+
+Conversations and announcements for the beamlines, in the dashboards. It is a
+service with its own repository (`argus-connect`), chart and PostgreSQL, in the
+namespace `argus-connect`; its docs/installation.md is the guide. This
+repository has three things of it, none of which does anything by itself:
+
+- `argocd/argus-connect.yaml`, its Argo CD Application, applied once by hand
+  after its namespace and Secret are there. No domain renders it.
+- The role `connect.broadcast` in `files/keycloak/epik8s-realm.yaml`, which
+  Keycloak reads only when it creates the realm.
+- Its part of the nightly backup, `clusterBackup.centralServices.argusConnect`,
+  **off until Connect is installed**: with no Connect to back up the whole job
+  fails. It keeps a `pg_dump` in each night's directory, and one copy of the
+  attachments in `/backup/argus-connect-attachments`, which each night adds to.
+  Restoring is `deploy/restore.sh` in argus-connect.
 
 ## What's a pre-existing oddity, reproduced not fixed
 

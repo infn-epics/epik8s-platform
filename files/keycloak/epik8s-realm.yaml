@@ -72,6 +72,8 @@ roles:
       description: Run approved operating procedures.
     - name: config.edit
       description: Edit beamline configuration - save-and-restore, procedures, alarm configuration.
+    - name: connect.broadcast
+      description: Publish announcements to a beamline in ARGUS Connect.
     - name: ioc.control
       description: Start/stop/restart IOCs and other beamline services.
     - name: platform.admin
@@ -92,7 +94,7 @@ roles:
       description: Beamline expert - operator plus configuration and IOC control, and ARGUS actions.
       composite: true
       composites:
-        realm: [epik8s-operator, config.edit, ioc.control, argus.actions]
+        realm: [epik8s-operator, config.edit, ioc.control, argus.actions, connect.broadcast]
     - name: epik8s-admin
       description: Platform administrator - everything.
       composite: true

@@ -120,6 +120,15 @@ clusterBackup:
       namespace: monitoring
       podSelector: app.kubernetes.io/name=grafana
       dataPath: /var/lib/grafana
+    ## ARGUS Connect: its PostgreSQL, and its attachments in one directory
+    ## (/backup/argus-connect-attachments) that each night adds to. Off until
+    ## it is installed: a backup of what isn't there fails the whole job, and
+    ## with it the monthly copies. README.md "ARGUS Connect".
+    argusConnect:
+      enabled: false
+      namespace: argus-connect
+      postgresPod: argus-connect-postgres-0
+      apiSelector: app=argus-connect-api
   clusterRoles:
     - backup-cluster-role
   clusterRoleBindings:
