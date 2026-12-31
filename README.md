@@ -699,7 +699,7 @@ namespace `argus-connect`; its docs/installation.md is the guide. This
 repository has three things of it, none of which does anything by itself:
 
 - `argocd/argus-connect.yaml`, its Argo CD Application, applied once by hand
-  after its `repoURL` is set. No domain renders it.
+  after its namespace and Secret are there. No domain renders it.
 - The role `connect.broadcast` in `files/keycloak/epik8s-realm.yaml`, which
   Keycloak reads only when it creates the realm.
 - Its part of the nightly backup, `clusterBackup.centralServices.argusConnect`,

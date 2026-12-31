@@ -22,9 +22,8 @@ metadata:
 spec:
   project: default
   source:
-    ## Where the argus-connect repository was pushed. Argo CD needs to be able
-    ## to read it: a private one is added to Argo CD first.
-    repoURL: SET-ME
+    ## Public, so Argo CD reads it without credentials.
+    repoURL: https://github.com/infn-epics/argus-connect.git
     path: charts/argus-connect
     targetRevision: main
     helm:
