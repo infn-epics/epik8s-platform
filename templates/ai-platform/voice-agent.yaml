@@ -42,6 +42,8 @@ data:
 {{ .Files.Get "files/ai-platform/voice-agent/action_gate.py" | indent 4 }}
   room_scope.py: |
 {{ .Files.Get "files/ai-platform/voice-agent/room_scope.py" | indent 4 }}
+  phrase_end.py: |
+{{ .Files.Get "files/ai-platform/voice-agent/phrase_end.py" | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment

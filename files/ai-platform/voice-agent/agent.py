@@ -70,13 +70,16 @@ from typing import AsyncIterable
 
 import httpx
 import openai as openai_sdk
+from livekit import rtc
 from livekit.agents import Agent, AgentSession, JobContext, WorkerOptions, cli, get_job_context, llm, stt
+from livekit.agents.voice.io import AudioInput
 from livekit.plugins import openai, silero
 from livekit.plugins.openai.tts import AUDIO_STREAM_MODELS as _OPENAI_AUDIO_STREAM_MODELS
 
 from argus_mcp_bridge import ArgusMcpBridge, ArgusMcpServerConfig
 from action_gate import ActionGate, namespace_from_url
 from events import EVENT_CONFIRM_ACTION, EVENT_TEXT_INPUT, send_confirm_request, send_error, send_phase, send_transcript
+from phrase_end import SILENCE_S, close_phrases
 from room_scope import RoomScopeError, select_server_for_room
 
 logging.basicConfig(level=logging.INFO)
@@ -351,6 +354,22 @@ def _extract_metrics(item) -> dict[str, float] | None:
     return fields or None
 
 
+def _silence_like(frame: rtc.AudioFrame) -> rtc.AudioFrame:
+    samples = int(frame.sample_rate * SILENCE_S)
+    return rtc.AudioFrame(b"\x00\x00" * samples * frame.num_channels, frame.sample_rate, frame.num_channels, samples)
+
+
+class PushToTalkInput(AudioInput):
+    """The room's microphone, with every phrase closed when the talk button is released (see phrase_end.py)."""
+
+    def __init__(self, source: AudioInput) -> None:
+        super().__init__(label="PushToTalk", source=source)
+        self._frames = close_phrases(source, _silence_like)
+
+    async def __anext__(self) -> rtc.AudioFrame:
+        return await self._frames.__anext__()
+
+
 class ArgusAgent(Agent):
     async def stt_node(self, audio, model_settings):
         # Confirmed live: our STT plugin is non-streaming
@@ -591,6 +610,7 @@ async def entrypoint(ctx: JobContext) -> None:
         asyncio.create_task(_send_transcript_safely(ctx.room, role, text, metrics))
 
     await session.start(agent=agent, room=ctx.room)
+    session.input.audio = PushToTalkInput(session.input.audio)
 
 
 if __name__ == "__main__":
