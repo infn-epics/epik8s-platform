@@ -199,6 +199,49 @@ spec:
                   ) || { echo "Elasticsearch backup FAILED"; FAILED=1; }
                   {{- end }}
 
+                  {{- $ac := .Values.clusterBackup.centralServices.argusConnect | default dict }}
+                  {{- if $ac.enabled }}
+                  echo "Backing up ARGUS Connect"
+                  ## in a subshell, for the same reasons as Elasticsearch above
+                  (
+                    set -o pipefail
+                    AC="kubectl exec -i -n {{ $ac.namespace }}"
+                    DUMP="$SERVICES_DIR/argus-connect_$TIMESTAMP.dump"
+                    $AC {{ $ac.postgresPod }} -c postgres -- sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' < /dev/null > "$DUMP" || exit 1
+                    ## read back to the end: a dump that was cut short is not one
+                    $AC {{ $ac.postgresPod }} -c postgres -- pg_restore -f /dev/null < "$DUMP" || exit 1
+
+                    ## Attachments never change once written, so there is one
+                    ## copy of them for all the dumps, and each night adds what
+                    ## is new. A file that Connect no longer has goes when it is
+                    ## older than the oldest monthly dump. The dump comes first:
+                    ## a file it names is then always among those copied.
+                    FILES=/backup/argus-connect-attachments
+                    LISTS=$(mktemp -d)
+                    export LC_ALL=C
+                    mkdir -p "$FILES"
+                    API=$(kubectl get pods -n {{ $ac.namespace }} -l '{{ $ac.apiSelector }}' --field-selector=status.phase=Running -o name | head -1)
+                    [ -n "$API" ] || { echo "  - no replica of its API is running"; exit 1; }
+                    list='-type f ! -name "*.part" -printf "%s %P\n"'
+                    $AC "$API" -c api -- sh -c "find /data/attachments $list" < /dev/null > "$LISTS/there" || exit 1
+                    sort -o "$LISTS/there" "$LISTS/there"
+                    here() { sh -c "find $FILES $list" | sort > "$LISTS/here"; }
+                    here || exit 1
+                    comm -23 "$LISTS/there" "$LISTS/here" | cut -d' ' -f2- > "$LISTS/new"
+                    echo "  - $(wc -l < "$LISTS/new") new attachments"
+                    if [ -s "$LISTS/new" ]; then
+                      $AC "$API" -c api -- tar cf - -C /data/attachments -T - < "$LISTS/new" | tar xf - -C "$FILES" || exit 1
+                      here || exit 1
+                    fi
+                    ## by name and size: also what an earlier night left half copied
+                    comm -23 "$LISTS/there" "$LISTS/here" > "$LISTS/missing"
+                    if [ -s "$LISTS/missing" ]; then echo "  - $(wc -l < "$LISTS/missing") attachments were not copied"; exit 1; fi
+                    comm -13 "$LISTS/there" "$LISTS/here" | cut -d' ' -f2- | while IFS= read -r f; do
+                      find "$FILES/$f" -mtime +{{ mul (.Values.clusterBackup.monthlyRetentionMonths | default 12) 31 }} -delete
+                    done
+                  ) || { echo "ARGUS Connect backup FAILED"; FAILED=1; }
+                  {{- end }}
+
                   {{- if .Values.clusterBackup.centralServices.mongodb.enabled }}
                   echo "Backing up central MongoDB"
                   kubectl exec -n {{ .Values.clusterBackup.centralServices.mongodb.namespace | default "backend" }} {{ .Values.clusterBackup.centralServices.mongodb.podName | default "mongodb-0" }} -- mongodump --archive > "$SERVICES_DIR/mongodb_$TIMESTAMP.archive"

@@ -435,6 +435,9 @@ clusterBackup:
       namespace: monitoring
       podSelector: app.kubernetes.io/name=grafana
       dataPath: /var/lib/grafana
+    ## Set to true once ARGUS Connect is installed (argocd/argus-connect.yaml).
+    argusConnect:
+      enabled: false
   clusterRoles:
     - backup-cluster-role
   clusterRoleBindings:
