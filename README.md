@@ -703,8 +703,8 @@ repository has three things of it, none of which does anything by itself:
 - The role `connect.broadcast` in `files/keycloak/epik8s-realm.yaml`, which
   Keycloak reads only when it creates the realm.
 - Its part of the nightly backup, `clusterBackup.centralServices.argusConnect`,
-  **off until Connect is installed**: with no Connect to back up the whole job
-  fails. It keeps a `pg_dump` in each night's directory, and one copy of the
+  on in `values-k8sda.yaml` and off by default: with no Connect to back up the
+  whole job fails, so turn it off before removing Connect. It keeps a `pg_dump` in each night's directory, and one copy of the
   attachments in `/backup/argus-connect-attachments`, which each night adds to.
   Restoring is `deploy/restore.sh` in argus-connect.
 
